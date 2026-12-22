@@ -1,21 +1,65 @@
-name: Publish Docker images
+
+name: Publish and deploy Docker images
 
 on:
+  push:
+    tags:
+      - "v*"
+
   workflow_dispatch:
     inputs:
       version:
         description: Image version
         required: true
-        default: "0.1.0"
+        default: "0.4.0"
 
 permissions:
   contents: read
-  packages: write
+
+concurrency:
+  group: tickweave-release
+  cancel-in-progress: false
 
 jobs:
+  prepare:
+    name: Prepare release
+    runs-on: ubuntu-latest
+
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - name: Determine version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            VERSION="$INPUT_VERSION"
+          else
+            VERSION="${REF_NAME#v}"
+          fi
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Error: Invalid version." >&2
+            exit 1
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Release version: $VERSION"
+
   publish:
     name: Publish ${{ matrix.component }}
+    needs: prepare
     runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
 
     strategy:
       matrix:
@@ -44,7 +88,7 @@ jobs:
           images: >-
             ghcr.io/${{ github.repository_owner }}/tickweave-${{ matrix.component }}
           tags: |
-            type=raw,value=${{ inputs.version }}
+            type=raw,value=${{ needs.prepare.outputs.version }}
             type=raw,value=latest
           labels: |
             org.opencontainers.image.title=TickWeave ${{ matrix.component }}
@@ -63,3 +107,65 @@ jobs:
           labels: ${{ steps.metadata.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.component }}
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+
+  deploy:
+    name: Deploy to production
+    needs:
+      - prepare
+      - publish
+
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+
+    runs-on: ubuntu-latest
+
+    environment: production
+
+    permissions: {}
+
+    timeout-minutes: 15
+
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+
+          umask 077
+          mkdir -p "$HOME/.ssh"
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' \
+            > "$HOME/.ssh/tickweave-deploy"
+
+          printf '%s\n' "$SSH_KNOWN_HOSTS" \
+            > "$HOME/.ssh/known_hosts"
+
+          chmod 600 "$HOME/.ssh/tickweave-deploy"
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+      - name: Deploy application
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          ssh -T \
+            -i "$HOME/.ssh/tickweave-deploy" \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o BatchMode=yes \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=3 \
+            "$VPS_USER@$VPS_HOST" \
+            "deploy $VERSION"
+
+      - name: Clean up SSH credentials
+        if: always()
+        run: |
+          rm -f "$HOME/.ssh/tickweave-deploy"
+          rm -f "$HOME/.ssh/known_hosts"
