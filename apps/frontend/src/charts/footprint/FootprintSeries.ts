@@ -95,8 +95,7 @@ export class FootprintSeries
     data: PaneRendererCustomData<
       Time,
       FootprintSeriesData
-    >,
-    _options: FootprintSeriesOptions
+    >
   ): void {
     this.footprintRenderer.update(data);
   }

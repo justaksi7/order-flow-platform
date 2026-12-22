@@ -95,9 +95,7 @@ export class CandleVolumeProfileSeries
     data: PaneRendererCustomData<
       Time,
       FootprintSeriesData
-    >,
-    _options:
-      CandleVolumeProfileSeriesOptions
+    >
   ): void {
     this.profileRenderer.update(data);
   }

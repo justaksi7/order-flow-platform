@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { CandlestickData, IChartApi, IPriceLine, ISeriesApi, MouseEventParams, TickMarkType, Time, UTCTimestamp, WhitespaceData } from "lightweight-charts";
-import { CandlestickSeries, ColorType, createChart, CrosshairMode, HistogramSeries, LineSeries, LineStyle } from "lightweight-charts";
+import { useEffect, useRef, useState } from "react";
+import type { CandlestickData, IChartApi, ISeriesApi, TickMarkType, Time, UTCTimestamp, WhitespaceData } from "lightweight-charts";
+import { CandlestickSeries, ColorType, createChart, CrosshairMode, HistogramSeries, LineSeries } from "lightweight-charts";
 import type { TimeFrame } from "@orderflow/domain";
 import type { ServerMessage } from "@orderflow/protocol";
 import { toDeltaHistogramSeriesData } from "../charts/cumulativeDelta/toDeltaHistogramSeriesData";
@@ -13,8 +13,10 @@ import type { VolumeProfileData } from "../charts/volumeProfile/VolumeProfileDat
 import { VolumeProfilePrimitive } from "../charts/volumeProfile/VolumeProfilePrimitive";
 import { CandleVolumeProfileSeries } from "../charts/candleVolumeProfile/CandleVolumeProfileSeries";
 import type { OrderFlowDisplayMode } from "../charts/OrderFlowDisplayMode";
-import type { DrawingPoint, RectangleDrawing } from "../charts/drawings/ChartDrawing";
-import { DrawingPrimitive } from "../charts/drawings/DrawingPrimitive";
+import { getCandleEndTime } from "@orderflow/domain";
+import { Minus, MousePointer2, RectangleHorizontal, Trash2 } from "lucide-react";
+import type { DrawingTool } from "../charts/drawings/ChartDrawing";
+import { attachDrawingTools } from "../charts/drawings/attachDrawingTools";
 import type { SessionVwapData } from "../charts/vwap/toSessionVwapData";
 import { Button } from "./ui/button";
 import { useTheme } from "./ThemeProvider";
@@ -22,12 +24,14 @@ type SnapshotMessage = Extract<ServerMessage, {
   type: "SNAPSHOT";
 }>;
 type SerializedCandle = SnapshotMessage["candles"][number];
-type DrawingTool = "CURSOR" | "HORIZONTAL_LINE" | "RECTANGLE";
-type HorizontalLineDrawing = {
-  readonly id: string;
-  readonly price: number;
-};
+const DRAWING_TOOLS = [
+  { tool: "CURSOR", label: "Select and move", icon: MousePointer2 },
+  { tool: "HORIZONTAL_LINE", label: "Horizontal line", icon: Minus },
+  { tool: "RECTANGLE", label: "Rectangle", icon: RectangleHorizontal }
+] as const;
+
 type PriceChartProps = {
+  readonly historyReady: boolean;
   readonly timeFrame: TimeFrame;
   readonly candles: readonly SerializedCandle[];
   readonly currentCandle: SerializedCandle | null;
@@ -83,7 +87,7 @@ function formatBrowserTick(time: Time, locale?: string): string {
   }).format(toDate(time));
 }
 
-export function PriceChart({ timeFrame, candles, currentCandle, displayMode, vwapSessions, showVwap, showVolume, showCvd, showDelta, sessionProfile }: PriceChartProps) {
+export function PriceChart({ historyReady, timeFrame, candles, currentCandle, displayMode, vwapSessions, showVwap, showVolume, showCvd, showDelta, sessionProfile }: PriceChartProps) {
   const { theme } = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -97,45 +101,19 @@ export function PriceChart({ timeFrame, candles, currentCandle, displayMode, vwa
   const fittedTimeFrameRef = useRef<TimeFrame | null>(null);
   const volumeProfilePrimitiveRef = useRef<VolumeProfilePrimitive | null>(null);
   const [drawingTool, setDrawingTool] = useState<DrawingTool>("CURSOR");
-  const drawingToolRef = useRef<DrawingTool>("CURSOR");
-  const [horizontalLines, setHorizontalLines] = useState<readonly HorizontalLineDrawing[]>([]);
-  const priceLinesRef = useRef<Map<string, IPriceLine>>(new Map());
-  const [rectangles, setRectangles] = useState<readonly RectangleDrawing[]>([]);
-  const rectanglesRef = useRef<readonly RectangleDrawing[]>([]);
-  const pendingRectangleStartRef = useRef<DrawingPoint | null>(null);
-  const drawingPrimitiveRef = useRef<DrawingPrimitive | null>(null);
-  const horizontalLinesRef = useRef<readonly HorizontalLineDrawing[]>([]);
-  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
-  const selectedDrawingIdRef = useRef<string | null>(null);
-  const selectDrawing = useCallback((id: string | null): void => {
-    selectedDrawingIdRef.current = id;
-    setSelectedDrawingId(id);
-  }, []);
-  const selectDrawingTool = useCallback((tool: DrawingTool): void => {
-    if (tool !== "RECTANGLE") {
-      pendingRectangleStartRef.current =
-        null;
-    }
-    drawingToolRef.current = tool;
-    setDrawingTool(tool);
-  }, []);
-  const removeSelectedDrawing = useCallback((): void => {
-    const selectedId = selectedDrawingIdRef.current;
-    if (!selectedId) {
-      return;
-    }
-    setHorizontalLines((previousLines) => previousLines.filter((line) => line.id !== selectedId));
-    setRectangles((previousRectangles) => previousRectangles.filter((rectangle) => rectangle.id !== selectedId));
-    selectDrawing(null);
-  }, [selectDrawing]);
+  const drawingTools = useRef<ReturnType<typeof attachDrawingTools> | null>(null);
+  const deleteButtonRef = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) {
+    const deleteButton = deleteButtonRef.current;
+    const vwapSeries = vwapSeriesRef.current;
+    if (!container || !deleteButton) {
       return;
     }
     const chart = createChart(container, {
       autoSize: true,
-      height: 600,
+      rightPriceScale: { borderVisible: false },
       crosshair: {
         mode: CrosshairMode.Normal
       },
@@ -143,6 +121,7 @@ export function PriceChart({ timeFrame, candles, currentCandle, displayMode, vwa
         timeFormatter: (time: Time) => formatBrowserTime(time),
       },
       timeScale: {
+        borderVisible: false,
         timeVisible: true,
         secondsVisible: false,
         shiftVisibleRangeOnNewBar: true,
@@ -155,104 +134,10 @@ export function PriceChart({ timeFrame, candles, currentCandle, displayMode, vwa
       priceLineVisible: true,
       lastValueVisible: true
     });
-    function handleChartClick(parameter: MouseEventParams<Time>): void {
-      if (!parameter.point ||
-        parameter.paneIndex !== 0) {
-        return;
-      }
-      if (drawingToolRef.current === "HORIZONTAL_LINE") {
-        const price = series.coordinateToPrice(parameter.point.y);
-        if (price === null) {
-          return;
-        }
-        const id = `horizontal-line-${Date.now()}-` +
-          `${Math.random()
-            .toString(16)
-            .slice(2)}`;
-        setHorizontalLines((previousLines) => [
-          ...previousLines,
-          {
-            id,
-            price: Number(price)
-          }
-        ]);
-        selectDrawing(id);
-        selectDrawingTool("CURSOR");
-        return;
-      }
-      if (drawingToolRef.current === "RECTANGLE") {
-        const time = chart.timeScale().coordinateToTime(parameter.point.x);
-        const price = series.coordinateToPrice(parameter.point.y);
-        if (time === null || price === null || !Number.isFinite(price))
-          return;
-        const point: DrawingPoint = { time, price: Number(price) };
-        const start = pendingRectangleStartRef.current;
-        if (!start) {
-          pendingRectangleStartRef.current = point;
-          selectDrawing(null);
-          return;
-        }
-        const startX = chart.timeScale().timeToCoordinate(start.time);
-        const endX = chart.timeScale().timeToCoordinate(point.time);
-        // A rectangle needs visible width and height.
-        if (startX === null || endX === null ||
-          startX === endX || start.price === point.price)
-          return;
-        const id = "rectangle-" + Date.now() + "-" + Math.random().toString(16).slice(2);
-        setRectangles((previous) => [...previous, {
-          id,
-          type: "RECTANGLE",
-          start,
-          end: point,
-          borderColor: "#38bdf8",
-          backgroundColor: "rgba(56, 189, 248, 0.14)"
-        }]);
-        selectDrawing(id);
-        selectDrawingTool("CURSOR");
-        return;
-      }
-      let closestId: string | null = null;
-      let closestDistance = 6;
-      for (const line of horizontalLinesRef.current) {
-        const y = series.priceToCoordinate(line.price);
-        if (y === null)
-          continue;
-        const distance = Math.abs(y - parameter.point.y);
-        if (distance <= closestDistance) {
-          closestDistance = distance;
-          closestId = line.id;
-        }
-      }
-      if (closestId !== null) {
-        selectDrawing(closestId);
-        return;
-      }
-      for (let index = rectanglesRef.current.length - 1; index >= 0; index -= 1) {
-        const rectangle = rectanglesRef.current[index];
-        if (!rectangle)
-          continue;
-        const x1 = chart.timeScale().timeToCoordinate(rectangle.start.time);
-        const x2 = chart.timeScale().timeToCoordinate(rectangle.end.time);
-        const y1 = series.priceToCoordinate(rectangle.start.price);
-        const y2 = series.priceToCoordinate(rectangle.end.price);
-        if (x1 === null || x2 === null || y1 === null || y2 === null)
-          continue;
-        if (parameter.point.x >= Math.min(x1, x2) &&
-          parameter.point.x <= Math.max(x1, x2) &&
-          parameter.point.y >= Math.min(y1, y2) &&
-          parameter.point.y <= Math.max(y1, y2)) {
-          selectDrawing(rectangle.id);
-          return;
-        }
-      }
-      selectDrawing(null);
-    }
-    chart.subscribeClick(handleChartClick);
     const volumeProfilePrimitive = new VolumeProfilePrimitive(series);
     series.attachPrimitive(volumeProfilePrimitive);
-    const drawingPrimitive = new DrawingPrimitive(chart, series);
-    series.attachPrimitive(drawingPrimitive);
-    drawingPrimitiveRef.current = drawingPrimitive;
+    const tools = attachDrawingTools(container, chart, series, deleteButton, setDrawingTool);
+    drawingTools.current = tools;
     const footprintSeries = chart.addCustomSeries(new FootprintSeries(), {
       visible: false
     });
@@ -268,13 +153,10 @@ export function PriceChart({ timeFrame, candles, currentCandle, displayMode, vwa
       volumeProfilePrimitive;
     return () => {
       series.detachPrimitive(volumeProfilePrimitive);
-      chart.unsubscribeClick(handleChartClick);
-      priceLinesRef.current.clear();
-      series.detachPrimitive(drawingPrimitive);
-      drawingPrimitiveRef.current = null;
-      pendingRectangleStartRef.current = null;
+      tools.dispose();
+      drawingTools.current = null;
       chart.remove();
-      vwapSeriesRef.current.clear();
+      vwapSeries.clear();
       chartRef.current = null;
       seriesRef.current = null;
       footprintSeriesRef.current = null;
@@ -287,22 +169,23 @@ export function PriceChart({ timeFrame, candles, currentCandle, displayMode, vwa
       volumeProfilePrimitiveRef.current =
         null;
     };
-  }, [selectDrawing, selectDrawingTool]);
+  }, []);
   useEffect(() => {
     chartRef.current?.applyOptions({
       layout: {
         background: {
           type: ColorType.Solid,
-          color: theme === "light" ? "#e8edf2" : "#0f172a"
+          color: theme === "light" ? "#ffffff" : "#0a1320"
         },
-        textColor: theme === "light" ? "#4b5b6b" : "#cbd5e1"
+        panes: { separatorColor: theme === "light" ? "#d9dce1" : "#263749" },
+        textColor: theme === "light" ? "#58677b" : "#92a4bc"
       },
       grid: {
         vertLines: {
-          color: theme === "light" ? "#cfd8e1" : "#1e293b"
+          color: theme === "light" ? "#edf0f5" : "#162333"
         },
         horzLines: {
-          color: theme === "light" ? "#cfd8e1" : "#1e293b"
+          color: theme === "light" ? "#edf0f5" : "#162333"
         }
       }
     });
@@ -344,67 +227,6 @@ export function PriceChart({ timeFrame, candles, currentCandle, displayMode, vwa
     }
   }, [showCvd, showDelta, showVolume]);
   useEffect(() => {
-    horizontalLinesRef.current = horizontalLines;
-  }, [horizontalLines]);
-  useEffect(() => {
-    rectanglesRef.current = rectangles;
-    drawingPrimitiveRef.current?.setData(rectangles, selectedDrawingId);
-  }, [rectangles, selectedDrawingId]);
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent): void {
-      if (event.target instanceof HTMLElement &&
-        (event.target.isContentEditable ||
-          event.target.closest("input, textarea, select") !== null))
-        return;
-      if (event.key === "Escape") {
-        selectDrawingTool("CURSOR");
-        selectDrawing(null);
-      }
-      else if (event.key === "Delete" && selectedDrawingIdRef.current !== null) {
-        event.preventDefault();
-        removeSelectedDrawing();
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [removeSelectedDrawing, selectDrawing, selectDrawingTool]);
-  useEffect(() => {
-    const series = seriesRef.current;
-    if (!series) {
-      return;
-    }
-    const priceLines = priceLinesRef.current;
-    const activeIds = new Set(horizontalLines.map((line) => line.id));
-    for (const line of horizontalLines) {
-      const existing = priceLines.get(line.id);
-      const isSelected = line.id === selectedDrawingId;
-      if (existing) {
-        existing.applyOptions({
-          price: line.price,
-          color: isSelected ? "#fde047" : "#f59e0b",
-          lineWidth: isSelected ? 3 : 2
-        });
-        continue;
-      }
-      const priceLine = series.createPriceLine({
-        price: line.price,
-        color: isSelected ? "#fde047" : "#f59e0b",
-        lineWidth: isSelected ? 3 : 2,
-        lineStyle: LineStyle.Solid,
-        axisLabelVisible: true,
-        title: ""
-      });
-      priceLines.set(line.id, priceLine);
-    }
-    for (const [id, priceLine] of priceLines) {
-      if (activeIds.has(id)) {
-        continue;
-      }
-      series.removePriceLine(priceLine);
-      priceLines.delete(id);
-    }
-  }, [horizontalLines, selectedDrawingId]);
-  useEffect(() => {
     const chart = chartRef.current;
     const series = seriesRef.current;
     const footprintSeries = footprintSeriesRef.current;
@@ -423,19 +245,19 @@ export function PriceChart({ timeFrame, candles, currentCandle, displayMode, vwa
     series.applyOptions({
       visible: true,
       priceLineVisible: true,
-      priceLineColor: theme === "light" ? "#2962ff" : "#f8fafc",
+      priceLineColor: theme === "light" ? "#2962ff" : "#93a8c1",
       lastValueVisible: true,
       upColor: isNormal
-        ? theme === "light" ? "#089981" : "#22c55e"
+        ? theme === "light" ? "#089981" : "#20b8a2"
         : transparent,
       downColor: isNormal
-        ? theme === "light" ? "#f23645" : "#ef4444"
+        ? theme === "light" ? "#f23645" : "#f06475"
         : transparent,
       wickUpColor: isNormal
-        ? theme === "light" ? "#089981" : "#22c55e"
+        ? theme === "light" ? "#089981" : "#20b8a2"
         : transparent,
       wickDownColor: isNormal
-        ? theme === "light" ? "#f23645" : "#ef4444"
+        ? theme === "light" ? "#f23645" : "#f06475"
         : transparent
     });
     footprintSeries.applyOptions({
@@ -465,10 +287,11 @@ export function PriceChart({ timeFrame, candles, currentCandle, displayMode, vwa
     // sees a single change instead of a removal followed by an insertion.
     const sourceCandles = currentCandle ? [...candles, currentCandle] : candles;
     const footprintData = sourceCandles.map(toFootprintSeriesData);
+    drawingTools.current?.setBars(footprintData, getCandleEndTime(0, timeFrame) / 1000);
     series.setData(sourceCandles.map(toCandlestickData));
     footprintSeries.setData(footprintData);
     candleVolumeProfileSeries.setData(footprintData);
-  }, [candles, currentCandle]);
+  }, [candles, currentCandle, timeFrame]);
   useEffect(() => {
     const cumulativeDeltaSeries = cumulativeDeltaSeriesRef.current;
     const deltaHistogramSeries = deltaHistogramSeriesRef.current;
@@ -535,35 +358,52 @@ export function PriceChart({ timeFrame, candles, currentCandle, displayMode, vwa
   }, [vwapSessions, showVwap]);
   useEffect(() => {
     const chart = chartRef.current;
-    if (!chart || fittedTimeFrameRef.current === timeFrame || (candles.length === 0 && !currentCandle)) {
+    if (!chart || !historyReady || fittedTimeFrameRef.current === timeFrame || (candles.length === 0 && !currentCandle)) {
       return;
     }
     // Logical indices belong to the current aggregation, not the previous one.
     // Fit only after the price data and all indicator series are in place.
     chart.timeScale().fitContent();
     fittedTimeFrameRef.current = timeFrame;
-  }, [timeFrame, candles, currentCandle]);
-  return (<section className="price-chart-section">
-    <div className="drawing-toolbar">
-      <span className="toolbar-label">Draw</span>
-      <Button size="sm" variant={drawingTool === "HORIZONTAL_LINE" ? "default" : "ghost"} aria-pressed={drawingTool ===
-        "HORIZONTAL_LINE"} onClick={() => selectDrawingTool(drawingTool ===
-          "HORIZONTAL_LINE"
-          ? "CURSOR"
-          : "HORIZONTAL_LINE")}>
-        Horizontal line
-      </Button>
-      <Button size="sm" variant={drawingTool === "RECTANGLE" ? "default" : "ghost"} aria-pressed={drawingTool === "RECTANGLE"} onClick={() => selectDrawingTool(drawingTool === "RECTANGLE" ? "CURSOR" : "RECTANGLE")}>
-        Rectangle
-      </Button>
-      <Button size="sm" variant="destructive" disabled={selectedDrawingId === null} onClick={removeSelectedDrawing}>
-        Delete selected
-      </Button>
-    </div>
-    <div ref={containerRef} className="price-chart" style={{
-      cursor: drawingTool === "CURSOR"
-        ? "default"
-        : "crosshair"
-    }} />
-  </section>);
+  }, [historyReady, timeFrame, candles, currentCandle]);
+  return (
+    <section className="price-chart-section" aria-label="Price chart">
+      <div className="drawing-toolbar" role="group" aria-label="Drawing tools">
+        {DRAWING_TOOLS.map(({ tool, label, icon: Icon }) => (
+          <Button
+            key={tool}
+            size="icon-lg"
+            variant="ghost"
+            aria-label={label}
+            aria-pressed={tool === drawingTool}
+            title={label}
+            onClick={() => drawingTools.current?.selectTool(tool === drawingTool ? "CURSOR" : tool)}
+          >
+            <Icon className="size-[19px]" aria-hidden="true" />
+          </Button>
+        ))}
+      </div>
+      <div className="chart-stage">
+        <div ref={containerRef} className="price-chart" />
+        <Button
+          ref={deleteButtonRef}
+          hidden
+          size="icon-lg"
+          variant="outline"
+          className="drawing-delete"
+          title="Delete drawing (Del)"
+          aria-label="Delete drawing"
+          onClick={() => drawingTools.current?.removeSelected()}
+        >
+          <Trash2 aria-hidden="true" />
+        </Button>
+        {drawingTool !== "CURSOR" && (
+          <div className="drawing-hint" role="status">
+            {drawingTool === "RECTANGLE" ? "Drag or pick two corners" : "Choose a price"}
+            <kbd>Esc</kbd>
+          </div>
+        )}
+      </div>
+    </section>
+  );
 }

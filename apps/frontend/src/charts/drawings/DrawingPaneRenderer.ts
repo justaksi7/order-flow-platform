@@ -1,101 +1,46 @@
-import type {
-  IPrimitivePaneRenderer
-} from "lightweight-charts";
+import type { IPrimitivePaneRenderer } from "lightweight-charts";
+import { corners, type Shape } from "./ChartDrawing";
 
-type CanvasTarget = Parameters<
-  IPrimitivePaneRenderer["draw"]
->[0];
+export const lineColor = "#e99b26";
+const rectangleColor = "#448aff";
 
-export type RectangleCoordinates = {
-  readonly id: string;
-  readonly startX: number;
-  readonly startY: number;
-  readonly endX: number;
-  readonly endY: number;
-  readonly borderColor: string;
-  readonly backgroundColor: string;
-  readonly selected: boolean;
-};
+export class DrawingPaneRenderer implements IPrimitivePaneRenderer {
+  shapes: Shape[] = [];
 
-export class DrawingPaneRenderer
-  implements IPrimitivePaneRenderer {
-  private rectangles:
-    readonly RectangleCoordinates[] = [];
-
-  public update(
-    rectangles:
-      readonly RectangleCoordinates[]
-  ): void {
-    this.rectangles = rectangles;
-  }
-
-  public draw(
-    target: CanvasTarget
-  ): void {
-    target.useMediaCoordinateSpace(
-      ({ context }) => {
-        context.save();
-
-        for (
-          const rectangle of
-          this.rectangles
-        ) {
-          const left = Math.min(
-            rectangle.startX,
-            rectangle.endX
-          );
-
-          const top = Math.min(
-            rectangle.startY,
-            rectangle.endY
-          );
-
-          const width = Math.abs(
-            rectangle.endX -
-            rectangle.startX
-          );
-
-          const height = Math.abs(
-            rectangle.endY -
-            rectangle.startY
-          );
-
-          context.fillStyle =
-            rectangle.backgroundColor;
-
-          context.fillRect(
-            left,
-            top,
-            width,
-            height
-          );
-
-          context.strokeStyle =
-            rectangle.selected
-              ? "#fde047"
-              : rectangle.borderColor;
-
-          context.lineWidth =
-            rectangle.selected
-              ? 3
-              : 2;
-
-          context.setLineDash(
-            rectangle.selected
-              ? [6, 3]
-              : []
-          );
-
-          context.strokeRect(
-            left,
-            top,
-            width,
-            height
-          );
+  draw(target: Parameters<IPrimitivePaneRenderer["draw"]>[0]): void {
+    target.useMediaCoordinateSpace(({ context: ctx }) => {
+      ctx.save();
+      for (const shape of this.shapes) {
+        const { left, right, top, bottom, drawing, selected, preview } = shape;
+        const line = drawing.type === "HORIZONTAL_LINE";
+        ctx.strokeStyle = line ? lineColor : rectangleColor;
+        ctx.lineWidth = selected ? 2.5 : 1.75;
+        ctx.setLineDash(preview ? [6, 4] : []);
+        if (line) {
+          ctx.beginPath();
+          ctx.moveTo(left, top);
+          ctx.lineTo(right, top);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = selected ? "rgba(68,138,255,.2)" : "rgba(68,138,255,.12)";
+          ctx.fillRect(left, top, right - left, bottom - top);
+          ctx.strokeRect(left, top, right - left, bottom - top);
         }
-
-        context.restore();
+        if (selected || preview) {
+          ctx.setLineDash([]);
+          ctx.lineWidth = 2;
+          ctx.fillStyle = "#fff";
+          const handle = (x: number, y: number) => {
+            ctx.beginPath();
+            ctx.arc(x, y, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          };
+          if (line) handle(right / 2, top);
+          else for (const { x, y } of corners) handle(shape[x], shape[y]);
+        }
       }
-    );
+      ctx.restore();
+    });
   }
 }
