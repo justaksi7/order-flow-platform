@@ -126,7 +126,7 @@ export function OrderFlowPage() {
             </div>
             <Badge><span className="connection-dot" aria-hidden="true" /> Live feed</Badge>
           </div>
-          {(historyStatus === "ready" || historyStatus === "error") && <PriceChart key={selectedMarketId} candles={displayedData.candles} currentCandle={displayedData.currentCandle} displayMode={displayMode} vwapSessions={vwapSessions} showVwap={showVwap} showVolume={showVolume} showCvd={showCvd} showDelta={showDelta} sessionProfile={sessionProfile} />}
+          {(historyStatus === "ready" || historyStatus === "error") && <PriceChart key={selectedMarketId} timeFrame={selectedTimeFrame} candles={displayedData.candles} currentCandle={displayedData.currentCandle} displayMode={displayMode} vwapSessions={vwapSessions} showVwap={showVwap} showVolume={showVolume} showCvd={showCvd} showDelta={showDelta} sessionProfile={sessionProfile} />}
         </section>
       </div>
     </Layout>
