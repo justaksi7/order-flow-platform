@@ -1,5 +1,10 @@
 import { Analytics } from "./analytics/Analytics.js";
-import { logError, startLogCleanup } from "./logging/logger.js";
+import {
+  logError,
+  logStartupFailure,
+  startLogCleanup,
+  type BackendStartupStage
+} from "./logging/logger.js";
 import type {
   FootprintCandle,
   Market,
@@ -122,6 +127,7 @@ let httpServer: HttpServer | undefined;
 let isShuttingDown = false;
 let shutdownPromise: Promise<void> | undefined;
 let activeRuntimes = new Map<string, MarketRuntime>();
+let startupStage: BackendStartupStage = "initialize_market_runtimes";
 
 function broadcastMarketDataStatus(
   status: MarketDataStatus | "recovering"
@@ -579,8 +585,10 @@ async function main(): Promise<void> {
   const runtimes = createMarketRuntimes();
   activeRuntimes = runtimes;
 
+  startupStage = "restore_candle_buffers";
   await restoreCandleBuffers(runtimes);
 
+  startupStage = "validate_default_market";
   if (!runtimes.has(DEFAULT_MARKET_ID)) {
     throw new Error(
       `Unsupported MARKET_ID: ${DEFAULT_MARKET_ID}`
@@ -588,8 +596,10 @@ async function main(): Promise<void> {
   }
 
   startLogCleanup();
+  startupStage = "initialize_analytics";
   const analytics = new Analytics();
   process.once("exit", () => analytics.close());
+  startupStage = "initialize_http_server";
   const app = createHttpApp({
     analytics,
     getCandleBuffer: (marketId) =>
@@ -599,6 +609,7 @@ async function main(): Promise<void> {
   const server = createServer(app);
   httpServer = server;
 
+  startupStage = "initialize_websocket_server";
   const socketServer = createWebSocketServer({
     httpServer: server,
     analytics,
@@ -634,6 +645,7 @@ async function main(): Promise<void> {
 
   webSocketServer = socketServer;
 
+  startupStage = "listen_http_server";
   await listenHttpServer(server, SERVER_PORT);
 
   console.log(
@@ -644,6 +656,7 @@ async function main(): Promise<void> {
     return;
   }
 
+  startupStage = "connect_market_data";
   await provider.connect();
 
   if (isShuttingDown) {
@@ -657,6 +670,7 @@ async function main(): Promise<void> {
       return;
     }
 
+    startupStage = "subscribe_market_data";
     console.log(
       `Subscribing to ${runtime.market.symbol} trades...`
     );
@@ -688,7 +702,7 @@ process.once("SIGTERM", () => {
 try {
   await main();
 } catch (error) {
-  logError("BACKEND_STARTUP_FAILED");
+  logStartupFailure(startupStage, error);
   process.exitCode = 1;
 
   await shutdown("Backend startup failed");

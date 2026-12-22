@@ -11,6 +11,8 @@ import {
   type FootprintCandle
 } from "@orderflow/domain";
 
+import { logError } from "../logging/logger.js";
+
 export class CandleBufferPersistence {
   private readonly pendingWrites = new Map<string, Promise<void>>();
 
@@ -26,6 +28,12 @@ export class CandleBufferPersistence {
         this.getPath(marketId),
         "utf8"
       );
+
+      if (content.trim() === "") {
+        logError("CANDLE_PERSISTENCE_EMPTY_FILE");
+        return [];
+      }
+
       const parsed: unknown = JSON.parse(content);
 
       if (!Array.isArray(parsed)) {

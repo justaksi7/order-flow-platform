@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Analytics, berlinDay } from '../dist/analytics/Analytics.js';
 import { createHttpApp } from '../dist/http/createHttpApp.js';
-import { logError, startLogCleanup } from '../dist/logging/logger.js';
+import { logError, logStartupFailure, startLogCleanup } from '../dist/logging/logger.js';
+import { CandleBufferPersistence } from '../dist/persistence/CandleBufferPersistence.js';
 
 test('error logs expire at startup and contain only safe fields', () => {
   const directory = mkdtempSync(join(tmpdir(), 'tickweave-errors-'));
@@ -23,6 +24,68 @@ test('error logs expire at startup and contain only safe fields', () => {
     if (previous === undefined) delete process.env.ERROR_LOG_DIR;
     else process.env.ERROR_LOG_DIR = previous;
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('startup failure logs include safe diagnostics without raw error messages', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'tickweave-startup-errors-'));
+  const previous = process.env.ERROR_LOG_DIR;
+  process.env.ERROR_LOG_DIR = directory;
+  try {
+    const error = Object.assign(new Error('Sensitive path or URL'), {
+      code: 'ECONNREFUSED'
+    });
+    logStartupFailure('connect_market_data', error);
+    const entry = JSON.parse(readFileSync(join(directory, readdirSync(directory)[0]), 'utf8'));
+
+    assert.deepEqual(Object.keys(entry).sort(), [
+      'code', 'errorCode', 'errorType', 'level', 'stage', 'time'
+    ]);
+    assert.equal(entry.code, 'BACKEND_STARTUP_FAILED');
+    assert.equal(entry.stage, 'connect_market_data');
+    assert.equal(entry.errorType, 'Error');
+    assert.equal(entry.errorCode, 'ECONNREFUSED');
+    assert.ok(!JSON.stringify(entry).includes('Sensitive path or URL'));
+
+    logStartupFailure('listen_http_server', Object.assign(new Error('secret'), {
+      code: 'secret details'
+    }));
+    const entries = readFileSync(join(directory, readdirSync(directory)[0]), 'utf8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line));
+    assert.equal('errorCode' in entries[1], false);
+    assert.ok(!JSON.stringify(entries[1]).includes('secret'));
+  } finally {
+    if (previous === undefined) delete process.env.ERROR_LOG_DIR;
+    else process.env.ERROR_LOG_DIR = previous;
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('empty persisted candle files load as empty buffers and are logged', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'tickweave-candles-'));
+  const logDirectory = mkdtempSync(join(tmpdir(), 'tickweave-candle-errors-'));
+  const previous = process.env.ERROR_LOG_DIR;
+  process.env.ERROR_LOG_DIR = logDirectory;
+  try {
+    writeFileSync(join(directory, 'bitget-btc-usdt.json'), ' \r\n\t');
+    const persistence = new CandleBufferPersistence(directory);
+
+    assert.deepEqual(await persistence.load('bitget-btc-usdt'), []);
+    const entry = JSON.parse(readFileSync(join(logDirectory, readdirSync(logDirectory)[0]), 'utf8'));
+    assert.equal(entry.code, 'CANDLE_PERSISTENCE_EMPTY_FILE');
+
+    writeFileSync(join(directory, 'bitget-eth-usdt.json'), '{invalid');
+    await assert.rejects(
+      persistence.load('bitget-eth-usdt'),
+      SyntaxError
+    );
+  } finally {
+    if (previous === undefined) delete process.env.ERROR_LOG_DIR;
+    else process.env.ERROR_LOG_DIR = previous;
+    rmSync(directory, { recursive: true, force: true });
+    rmSync(logDirectory, { recursive: true, force: true });
   }
 });
 

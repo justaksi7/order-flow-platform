@@ -407,7 +407,7 @@ The analytics database contains no IP addresses, user IDs, tokens, headers, quer
 
 Daily aggregates retain today plus the preceding 89 Berlin calendar days. Cleanup runs at startup and hourly. SQLite uses WAL and secure deletion; cleanup checkpoints and truncates the WAL. Writes are synchronous, so this implementation is intended for a single backend instance at modest traffic levels.
 
-Application errors use JSON entries containing `level`, an ISO timestamp, a fixed `code`, and optionally a randomly generated `requestId`. Unfiltered Error objects and request contents are not passed to the server-side logger. Typical codes include `HISTORY_FAILED`, `ANALYTICS_WRITE_FAILED`, `BITGET_RECONNECT_FAILED`, and `CANDLE_PERSISTENCE_FAILED`.
+Application errors use JSON entries containing `level`, an ISO timestamp, a fixed `code`, and optionally a randomly generated `requestId`. Startup failures additionally record a fixed startup `stage`, a safe `errorType`, and a validated system `errorCode` when available. Raw error messages and request contents are not logged. Typical codes include `HISTORY_FAILED`, `ANALYTICS_WRITE_FAILED`, `BITGET_RECONNECT_FAILED`, and `CANDLE_PERSISTENCE_FAILED`.
 
 With `ERROR_LOG_DIR` set, files are named `errors-YYYY-MM-DD.jsonl` and retained for today plus the preceding six UTC calendar days. Cleanup runs at startup, on error writes, and hourly. Without this setting, errors go to stderr and require an external retention policy. Lifecycle/buffer-size messages still go to stdout. Compose uses Docker's `local` logging driver with `10m` / `3` size rotation, which does not guarantee time-based expiry.
 
