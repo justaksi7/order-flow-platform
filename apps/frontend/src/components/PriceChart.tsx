@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CandlestickData, IChartApi, IPriceLine, ISeriesApi, MouseEventParams, TickMarkType, Time, UTCTimestamp, WhitespaceData } from "lightweight-charts";
 import { CandlestickSeries, ColorType, createChart, CrosshairMode, HistogramSeries, LineSeries, LineStyle } from "lightweight-charts";
+import type { TimeFrame } from "@orderflow/domain";
 import type { ServerMessage } from "@orderflow/protocol";
 import { toDeltaHistogramSeriesData } from "../charts/cumulativeDelta/toDeltaHistogramSeriesData";
 import { FootprintSeries } from "../charts/footprint/FootprintSeries";
@@ -27,6 +28,7 @@ type HorizontalLineDrawing = {
   readonly price: number;
 };
 type PriceChartProps = {
+  readonly timeFrame: TimeFrame;
   readonly candles: readonly SerializedCandle[];
   readonly currentCandle: SerializedCandle | null;
   readonly displayMode: OrderFlowDisplayMode;
@@ -81,7 +83,7 @@ function formatBrowserTick(time: Time, locale?: string): string {
   }).format(toDate(time));
 }
 
-export function PriceChart({ candles, currentCandle, displayMode, vwapSessions, showVwap, showVolume, showCvd, showDelta, sessionProfile }: PriceChartProps) {
+export function PriceChart({ timeFrame, candles, currentCandle, displayMode, vwapSessions, showVwap, showVolume, showCvd, showDelta, sessionProfile }: PriceChartProps) {
   const { theme } = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -92,7 +94,7 @@ export function PriceChart({ candles, currentCandle, displayMode, vwapSessions, 
   const candleVolumeProfileSeriesRef = useRef<ISeriesApi<"Custom", Time, FootprintSeriesData | WhitespaceData<Time>> | null>(null);
   const deltaHistogramSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
-  const hasFittedContentRef = useRef(false);
+  const fittedTimeFrameRef = useRef<TimeFrame | null>(null);
   const volumeProfilePrimitiveRef = useRef<VolumeProfilePrimitive | null>(null);
   const [drawingTool, setDrawingTool] = useState<DrawingTool>("CURSOR");
   const drawingToolRef = useRef<DrawingTool>("CURSOR");
@@ -134,21 +136,6 @@ export function PriceChart({ candles, currentCandle, displayMode, vwapSessions, 
     const chart = createChart(container, {
       autoSize: true,
       height: 600,
-      layout: {
-        background: {
-          type: ColorType.Solid,
-          color: theme === "light" ? "#e8edf2" : "#0f172a"
-        },
-        textColor: theme === "light" ? "#4b5b6b" : "#cbd5e1"
-      },
-      grid: {
-        vertLines: {
-          color: theme === "light" ? "#cfd8e1" : "#1e293b"
-        },
-        horzLines: {
-          color: theme === "light" ? "#cfd8e1" : "#1e293b"
-        }
-      },
       crosshair: {
         mode: CrosshairMode.Normal
       },
@@ -158,19 +145,14 @@ export function PriceChart({ candles, currentCandle, displayMode, vwapSessions, 
       timeScale: {
         timeVisible: true,
         secondsVisible: false,
-        shiftVisibleRangeOnNewBar: false,
+        shiftVisibleRangeOnNewBar: true,
         tickMarkFormatter: (time: Time, _tickMarkType: TickMarkType, locale: string) =>
           formatBrowserTick(time, locale)
       }
     });
     const series = chart.addSeries(CandlestickSeries, {
-      upColor: theme === "light" ? "#089981" : "#22c55e",
-      downColor: theme === "light" ? "#f23645" : "#ef4444",
       borderVisible: false,
-      wickUpColor: theme === "light" ? "#089981" : "#22c55e",
-      wickDownColor: theme === "light" ? "#f23645" : "#ef4444",
       priceLineVisible: true,
-      priceLineColor: theme === "light" ? "#2962ff" : "#f8fafc",
       lastValueVisible: true
     });
     function handleChartClick(parameter: MouseEventParams<Time>): void {
@@ -298,14 +280,33 @@ export function PriceChart({ candles, currentCandle, displayMode, vwapSessions, 
       footprintSeriesRef.current = null;
       candleVolumeProfileSeriesRef.current =
         null;
-      hasFittedContentRef.current = false;
+      fittedTimeFrameRef.current = null;
       cumulativeDeltaSeriesRef.current = null;
       deltaHistogramSeriesRef.current = null;
       volumeSeriesRef.current = null;
       volumeProfilePrimitiveRef.current =
         null;
     };
-  }, [selectDrawing, selectDrawingTool, theme]);
+  }, [selectDrawing, selectDrawingTool]);
+  useEffect(() => {
+    chartRef.current?.applyOptions({
+      layout: {
+        background: {
+          type: ColorType.Solid,
+          color: theme === "light" ? "#e8edf2" : "#0f172a"
+        },
+        textColor: theme === "light" ? "#4b5b6b" : "#cbd5e1"
+      },
+      grid: {
+        vertLines: {
+          color: theme === "light" ? "#cfd8e1" : "#1e293b"
+        },
+        horzLines: {
+          color: theme === "light" ? "#cfd8e1" : "#1e293b"
+        }
+      }
+    });
+  }, [theme]);
   // Rebuild only optional lower panes when their selection changes.
   // Removing their series also removes empty panes; the price chart stays intact.
   useEffect(() => {
@@ -457,45 +458,17 @@ export function PriceChart({ candles, currentCandle, displayMode, vwapSessions, 
     const series = seriesRef.current;
     const footprintSeries = footprintSeriesRef.current;
     const candleVolumeProfileSeries = candleVolumeProfileSeriesRef.current;
-    const timeScale = chartRef.current?.timeScale();
-    if (!series ||
-      !footprintSeries ||
-      !candleVolumeProfileSeries ||
-      !timeScale) {
+    if (!series || !footprintSeries || !candleVolumeProfileSeries) {
       return;
     }
-    const visibleLogicalRange = timeScale.getVisibleLogicalRange();
-    const chartData = candles.map(toCandlestickData);
-    const footprintData = candles.map(toFootprintSeriesData);
-    series.setData(chartData);
+    // Keep the live bar in the series during history updates so the time scale
+    // sees a single change instead of a removal followed by an insertion.
+    const sourceCandles = currentCandle ? [...candles, currentCandle] : candles;
+    const footprintData = sourceCandles.map(toFootprintSeriesData);
+    series.setData(sourceCandles.map(toCandlestickData));
     footprintSeries.setData(footprintData);
     candleVolumeProfileSeries.setData(footprintData);
-    if (visibleLogicalRange) {
-      timeScale.setVisibleLogicalRange(visibleLogicalRange);
-    }
-    if (chartData.length > 0 &&
-      !hasFittedContentRef.current) {
-      chartRef.current
-        ?.timeScale()
-        .fitContent();
-      hasFittedContentRef.current = true;
-    }
-  }, [candles]);
-  useEffect(() => {
-    if (!currentCandle) {
-      return;
-    }
-    const timeScale = chartRef.current?.timeScale();
-    const visibleLogicalRange = timeScale?.getVisibleLogicalRange();
-    const footprintData = toFootprintSeriesData(currentCandle);
-    seriesRef.current?.update(toCandlestickData(currentCandle));
-    footprintSeriesRef.current?.update(footprintData);
-    candleVolumeProfileSeriesRef.current
-      ?.update(footprintData);
-    if (timeScale && visibleLogicalRange) {
-      timeScale.setVisibleLogicalRange(visibleLogicalRange);
-    }
-  }, [currentCandle, candles]);
+  }, [candles, currentCandle]);
   useEffect(() => {
     const cumulativeDeltaSeries = cumulativeDeltaSeriesRef.current;
     const deltaHistogramSeries = deltaHistogramSeriesRef.current;
@@ -560,6 +533,16 @@ export function PriceChart({ candles, currentCandle, displayMode, vwapSessions, 
       });
     }
   }, [vwapSessions, showVwap]);
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || fittedTimeFrameRef.current === timeFrame || (candles.length === 0 && !currentCandle)) {
+      return;
+    }
+    // Logical indices belong to the current aggregation, not the previous one.
+    // Fit only after the price data and all indicator series are in place.
+    chart.timeScale().fitContent();
+    fittedTimeFrameRef.current = timeFrame;
+  }, [timeFrame, candles, currentCandle]);
   return (<section className="price-chart-section">
     <div className="drawing-toolbar">
       <span className="toolbar-label">Draw</span>
