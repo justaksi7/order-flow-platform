@@ -142,10 +142,20 @@ body:has(.flow-page) { min-width: 0; }
   background: var(--accent-soft);
 }
 
+.drawing-toolbar [data-tool="LONG_POSITION"] svg { color: var(--gain); }
+.drawing-toolbar [data-tool="SHORT_POSITION"] svg { color: var(--loss); }
+.flow-page .drawing-toolbar [data-tool="LONG_POSITION"][aria-pressed="true"] {
+  background: color-mix(in srgb, var(--gain) 16%, transparent);
+}
+.flow-page .drawing-toolbar [data-tool="SHORT_POSITION"][aria-pressed="true"] {
+  background: color-mix(in srgb, var(--loss) 16%, transparent);
+}
+
 .chart-stage { position: relative; isolation: isolate; background: var(--plot); }
 .price-chart { height: max(410px, calc(100dvh - 196px)); overflow: hidden; }
 .price-chart[data-drawing-cursor="crosshair"] canvas { cursor: crosshair; }
 .price-chart[data-drawing-cursor="move"] canvas { cursor: move; }
+.price-chart[data-drawing-cursor="ew-resize"] canvas { cursor: ew-resize; }
 .price-chart[data-drawing-cursor="ns-resize"] canvas { cursor: ns-resize; }
 .price-chart[data-drawing-cursor="nwse-resize"] canvas { cursor: nwse-resize; }
 .price-chart[data-drawing-cursor="nesw-resize"] canvas { cursor: nesw-resize; }

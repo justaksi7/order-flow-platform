@@ -1,7 +1,7 @@
 import type {
   IChartApi, ISeriesApi, ISeriesPrimitive, ISeriesPrimitiveAxisView, SeriesAttachedParameter, Time
 } from "lightweight-charts";
-import { clamp, drawingScale, type Drawing, type Shape } from "./ChartDrawing";
+import { clamp, drawingScale, isPosition, type Drawing, type Shape } from "./ChartDrawing";
 import { DrawingPaneView } from "./DrawingPaneView";
 import { lineColor } from "./DrawingPaneRenderer";
 
@@ -92,8 +92,19 @@ export class DrawingPrimitive implements ISeriesPrimitive<Time> {
     }
     button.hidden = false;
     const size = button.offsetWidth;
-    const x = shape.drawing.type === "HORIZONTAL_LINE" ? width - size - 12 : shape.right - size;
-    const y = shape.top > size + 12 ? shape.top - size - 9 : Math.max(0, shape.top) + 10;
+    let x = shape.drawing.type === "HORIZONTAL_LINE" ? width - size - 12 : shape.right - size;
+    let y = shape.top > size + 12 ? shape.top - size - 9 : Math.max(0, shape.top) + 10;
+    if (isPosition(shape)) {
+      if (shape.right + size + 12 < width) {
+        x = shape.right + 8;
+        y = shape.top;
+      } else if (shape.left > size + 12) {
+        x = shape.left - size - 8;
+        y = shape.top;
+      } else if (shape.top <= size + 12) {
+        y = shape.bottom + 8;
+      }
+    }
     button.style.left = clamp(x, 4, width - size - 4) + "px";
     button.style.top = clamp(y, 4, height - size - 4) + "px";
   }

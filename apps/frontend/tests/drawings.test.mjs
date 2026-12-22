@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { drawingScale, hitTest } from "../src/charts/drawings/ChartDrawing.ts";
+import { drawingScale, hitTest, rewardRisk } from "../src/charts/drawings/ChartDrawing.ts";
 
 function chartScale() {
   const scale = drawingScale({
+    paneSize: () => ({ width: 600, height: 500 }),
     timeScale: () => ({
       logicalToCoordinate: () => 40,
       options: () => ({ barSpacing: 80 }),
@@ -71,3 +72,59 @@ test("a line moves only vertically without jumping to the pointer", () => {
   const moved = p.edit(hitTest([shape], from, 6), from, { x: 190, y: 85 });
   assert.deepEqual(moved, { ...drawing, price: 420 });
 });
+
+for (const type of ["LONG_POSITION", "SHORT_POSITION"]) {
+  const long = type === "LONG_POSITION";
+  const entry = { x: 100, y: 200 };
+  const draft = (p) => p.positionDraft(2, type, entry, entry);
+  const shape = (p, drawing) => ({ drawing, ...p.bounds(drawing), selected: true, preview: false });
+
+  test(type + " places an equal-distance stop and target and supports dragging the target", () => {
+    const p = chartScale().projection();
+    const position = draft(p);
+    assert.equal(position.entry, 300);
+    assert.equal(position.target, long ? 380 : 220);
+    assert.equal(position.stop, long ? 220 : 380);
+    assert.equal(rewardRisk(position), 1);
+    const dragged = p.positionDraft(3, type, entry, { x: 20, y: long ? 40 : 360 });
+    assert.equal(rewardRisk(dragged), 2);
+    assert.equal(p.bounds(dragged).left, 20);
+    assert.equal(p.bounds(dragged).right, 100);
+  });
+
+  test(type + " adjusts each level independently without inverting the position", () => {
+    const p = chartScale().projection();
+    const drawing = draft(p);
+    const selected = shape(p, drawing);
+    for (const handle of ["target", "stop", "entry"]) {
+      const start = { x: 180, y: 500 - drawing[handle] };
+      const hit = hitTest([selected], start, 6);
+      assert.equal(hit.handle, handle);
+      const changed = p.edit(hit, start, { x: 185, y: start.y + 20 });
+      assert.deepEqual(changed, { ...drawing, [handle]: drawing[handle] - 20 });
+      const limit = p.edit(hit, start, { x: 180, y: start.y < 200 ? 490 : 10 });
+      assert.ok(long ? limit.target > limit.entry && limit.entry > limit.stop
+        : limit.target < limit.entry && limit.entry < limit.stop);
+      assert.ok(Number.isFinite(rewardRisk(limit)));
+    }
+  });
+
+  test(type + " moves the whole drawing and resizes its time span", () => {
+    const p = chartScale().projection();
+    const drawing = draft(p);
+    const selected = shape(p, drawing);
+    const from = { x: 140, y: 170 };
+    const moved = p.edit(hitTest([selected], from, 6), from, { x: 180, y: 190 });
+    assert.equal(rewardRisk(moved), 1);
+    assert.equal(moved.entry, 280);
+    assert.equal(p.bounds(moved).left, 140);
+    for (const edge of ["left", "right"]) {
+      const start = { x: selected[edge] + 2, y: 200 };
+      const hit = hitTest([selected], start, 6);
+      assert.equal(hit.handle, edge);
+      const wider = p.edit(hit, start, { x: start.x + 40, y: 240 });
+      assert.equal(p.bounds(wider)[edge], selected[edge] + 40);
+      assert.equal(wider.entry, drawing.entry);
+    }
+  });
+}

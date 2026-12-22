@@ -5,6 +5,7 @@ dist/
 .DS_Store
 *.log
 data/
+apps/data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal

@@ -14,7 +14,7 @@ import { VolumeProfilePrimitive } from "../charts/volumeProfile/VolumeProfilePri
 import { CandleVolumeProfileSeries } from "../charts/candleVolumeProfile/CandleVolumeProfileSeries";
 import type { OrderFlowDisplayMode } from "../charts/OrderFlowDisplayMode";
 import { getCandleEndTime } from "@orderflow/domain";
-import { Minus, MousePointer2, RectangleHorizontal, Trash2 } from "lucide-react";
+import { Minus, MousePointer2, RectangleHorizontal, Trash2, TrendingDown, TrendingUp } from "lucide-react";
 import type { DrawingTool } from "../charts/drawings/ChartDrawing";
 import { attachDrawingTools } from "../charts/drawings/attachDrawingTools";
 import type { SessionVwapData } from "../charts/vwap/toSessionVwapData";
@@ -27,7 +27,9 @@ type SerializedCandle = SnapshotMessage["candles"][number];
 const DRAWING_TOOLS = [
   { tool: "CURSOR", label: "Select and move", icon: MousePointer2 },
   { tool: "HORIZONTAL_LINE", label: "Horizontal line", icon: Minus },
-  { tool: "RECTANGLE", label: "Rectangle", icon: RectangleHorizontal }
+  { tool: "RECTANGLE", label: "Rectangle", icon: RectangleHorizontal },
+  { tool: "LONG_POSITION", label: "Long position", icon: TrendingUp },
+  { tool: "SHORT_POSITION", label: "Short position", icon: TrendingDown }
 ] as const;
 
 type PriceChartProps = {
@@ -374,6 +376,7 @@ export function PriceChart({ historyReady, timeFrame, candles, currentCandle, di
             key={tool}
             size="icon-lg"
             variant="ghost"
+            data-tool={tool}
             aria-label={label}
             aria-pressed={tool === drawingTool}
             title={label}
@@ -399,7 +402,9 @@ export function PriceChart({ historyReady, timeFrame, candles, currentCandle, di
         </Button>
         {drawingTool !== "CURSOR" && (
           <div className="drawing-hint" role="status">
-            {drawingTool === "RECTANGLE" ? "Drag or pick two corners" : "Choose a price"}
+            {drawingTool === "RECTANGLE" ? "Drag or pick two corners"
+              : drawingTool === "HORIZONTAL_LINE" ? "Choose a price"
+              : drawingTool === "LONG_POSITION" ? "Long · Pick entry or drag" : "Short · Pick entry or drag"}
             <kbd>Esc</kbd>
           </div>
         )}

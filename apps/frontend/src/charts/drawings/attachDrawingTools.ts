@@ -61,8 +61,13 @@ export function attachDrawingTools(
     return { x: clamp(x, 0, width - 1), y: clamp(y, 0, height - 1) };
   }
 
-  function draft(position: Point): Drawing | null {
-    const point = primitive.scale.projection()?.point(position);
+  function draft(position: Point, from = position): Drawing | null {
+    const projection = primitive.scale.projection();
+    if (!projection) return null;
+    if (tool === "LONG_POSITION" || tool === "SHORT_POSITION") {
+      return projection.positionDraft(nextId, tool, from, position);
+    }
+    const point = projection.point(position);
     if (!point) return null;
     if (tool === "HORIZONTAL_LINE") return { id: nextId, type: tool, price: point.price };
     if (tool === "RECTANGLE" && firstCorner) {
@@ -100,7 +105,7 @@ export function attachDrawingTools(
     }
     if (tool !== "CURSOR") {
       container.dataset.drawingCursor = "crosshair";
-      if (tool === "HORIZONTAL_LINE" || firstCorner) render(draft(position));
+      if (tool !== "RECTANGLE" || firstCorner) render(draft(position, gesture?.origin));
       return;
     }
     const hit = gesture?.hit ?? hitTest(primitive.shapes, position, 6);
@@ -108,10 +113,14 @@ export function attachDrawingTools(
       delete container.dataset.drawingCursor;
       return;
     }
-    const { corner, shape } = hit;
-    container.dataset.drawingCursor = corner
-      ? (corner.x === "left") === (corner.y === "top") ? "nwse-resize" : "nesw-resize"
-      : shape.drawing.type === "HORIZONTAL_LINE" ? "ns-resize" : "move";
+    const { corner, shape, handle } = hit;
+    if (corner) {
+      container.dataset.drawingCursor = (corner.x === "left") === (corner.y === "top") ? "nwse-resize" : "nesw-resize";
+    } else if (handle === "left" || handle === "right") {
+      container.dataset.drawingCursor = "ew-resize";
+    } else {
+      container.dataset.drawingCursor = handle || shape.drawing.type === "HORIZONTAL_LINE" ? "ns-resize" : "move";
+    }
     if (gesture) {
       const changed = primitive.scale.projection()?.edit(hit, gesture.origin, position);
       if (changed) {
@@ -132,7 +141,7 @@ export function attachDrawingTools(
       render();
       return;
     }
-    const drawing = draft(position);
+    const drawing = draft(position, active.origin);
     if (!drawing) return;
     if (drawing.type === "RECTANGLE") {
       const box = primitive.scale.projection()?.bounds(drawing);
