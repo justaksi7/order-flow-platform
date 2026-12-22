@@ -1,33 +1,7 @@
-body:has(.flow-page) { min-width: 0; }
-
-.layout:has(.flow-page) .site-header {
-  width: 100%;
-  min-height: 62px;
-  padding: 10px clamp(12px, 2vw, 32px);
-  gap: 18px;
-}
-
-.layout:has(.flow-page) .navigation { margin-left: auto; }
-.layout:has(.flow-page) .navigation a { white-space: nowrap; font-size: .79rem; font-weight: 600; }
-.layout:has(.flow-page) .navigation a[aria-current="page"] {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
 .layout:has(.flow-page) .header-status { display: none; }
 
 .flow-page {
   padding: 14px clamp(12px, 2vw, 32px) 20px;
-  --subtle: #9aadc3;
-  --plot: #0a1320;
-  --gain: #32cfb2;
-  --loss: #ff8291;
-}
-
-:root[data-theme="light"] .flow-page {
-  --subtle: #59697e;
-  --plot: #fff;
-  --gain: #067b68;
-  --loss: #c33349;
 }
 
 .flow-page .status-banner { margin: 0 0 12px; }
@@ -108,7 +82,7 @@ body:has(.flow-page) { min-width: 0; }
 .flow-prices strong { font-size: 1rem; color: var(--gain); }
 .flow-prices strong[data-direction="down"] { color: var(--loss); }
 
-.flow-quote .flow-status {
+.flow-status {
   margin-left: auto;
   gap: 7px;
   color: var(--warning);
@@ -118,7 +92,7 @@ body:has(.flow-page) { min-width: 0; }
   font-weight: 700;
 }
 .flow-status span { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.flow-quote .flow-status[data-live="true"] { color: var(--gain); }
+.flow-status[data-live="true"] { color: var(--gain); }
 
 .price-chart-section {
   display: grid;
@@ -187,15 +161,7 @@ body:has(.flow-page) { min-width: 0; }
 }
 .drawing-hint kbd { color: var(--subtle); margin-left: 8px; }
 
-@media (max-width: 1000px) {
-  .layout:has(.flow-page) .site-brand { min-width: auto; }
-  .layout:has(.flow-page) .brand-tag { display: none; }
-}
-
 @media (max-width: 800px) {
-  .layout:has(.flow-page) .navigation a { font-size: 0; gap: 0; padding: 9px; }
-  .layout:has(.flow-page) .navigation svg { width: 17px; height: 17px; }
-  .layout:has(.flow-page) .site-header { gap: 8px; }
   .flow-page { padding: 8px 6px 18px; }
   .flow-toolbar { gap: 3px; padding: 6px; }
   .flow-toolbar button { padding: 0 7px; gap: 5px; font-size: .75rem; }

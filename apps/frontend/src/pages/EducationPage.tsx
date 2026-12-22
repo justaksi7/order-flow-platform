@@ -1,5 +1,6 @@
 import { ArrowRight, BarChart3, BookOpenText, CircleHelp, Gauge, Layers3, Radio, Waves } from "lucide-react";
 import Layout from "../components/Layout";
+import { ChartPreview, ProfileIllustration } from "../components/ChartPreview";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
@@ -15,8 +16,8 @@ type GuideCardProps = {
 function GuideCard({ index, icon, title, description, children }: GuideCardProps) {
   return (
     <Card className="education-card">
+      <div className="education-card-kicker">{icon}{index}</div>
       <CardHeader>
-        <div className="education-card-kicker"><span>{icon}</span>{index}</div>
         <CardTitle>{title}</CardTitle>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
@@ -64,8 +65,8 @@ function ProfileVisual({ session = false }: { readonly session?: boolean }) {
 
 function OverlayVisual() {
   return <div className="education-overlay-visual" aria-label="VWAP price overlay example">
-    <div className="education-overlay-grid"><i /><i /><i /><i /><i /><i /></div>
-    <div className="education-vwap-line"><span>VWAP</span></div>
+    <ChartPreview vwap />
+    <span className="education-vwap-label">VWAP</span>
   </div>;
 }
 
@@ -91,22 +92,23 @@ function DeltaVisual({ cumulative = false }: { readonly cumulative?: boolean }) 
 export function EducationPage() {
   return (
     <Layout>
-      <div className="education-page">
+      <div className="content-page education-page">
         <section className="education-hero">
           <div>
-            <Badge variant="outline" className="education-eyebrow"><BookOpenText size={13} /> Order-flow guide</Badge>
+            <Badge variant="outline" className="page-kicker"><BookOpenText size={13} /> Order-flow guide</Badge>
             <h1>From individual trades<br /><span>to market structure.</span></h1>
             <p className="education-intro">
               Learn how TickWeave combines volume, bid/ask pressure and price levels.
               Every term on this page maps to a tool in the order-flow chart.
             </p>
-            <Button asChild size="lg"><a href="/order-flow">Open the chart <ArrowRight size={16} /></a></Button>
+            <Button asChild size="lg" className="chart-action"><a href="/order-flow">Open the chart <ArrowRight size={16} /></a></Button>
           </div>
-          <div className="education-hero-index" aria-label="Guide contents">
+          <Card className="education-hero-index plot-grid" aria-label="Guide contents">
             <span>CONTENTS</span>
             <strong>08</strong>
             <p>Tools for<br />contextual decisions</p>
-          </div>
+            <ProfileIllustration />
+          </Card>
         </section>
 
         <section className="education-section" aria-labelledby="read-flow-heading">
@@ -121,7 +123,10 @@ export function EducationPage() {
             </GuideCard>
             <GuideCard index="02 / IMBALANCE" icon={<Gauge size={17} />} title="Imbalances" description="A strong volume difference on one side marks aggressive pressure.">
               <p>An imbalance appears when dominant volume is at least 3:1 larger than the opposite diagonal volume. Buy imbalances signal aggressive buying; sell imbalances signal aggressive selling.</p>
-              <div className="education-rule"><span>Minimum ratio</span><strong>3 : 1</strong></div>
+              <div className="education-rule">
+                <span>Minimum ratio</span><strong>3 : 1</strong>
+                <div className="ratio-bars" aria-hidden="true"><i /><i /></div>
+              </div>
             </GuideCard>
             <GuideCard index="03 / STACK" icon={<Layers3 size={17} />} title="Stacked Imbalances" description="Several adjacent imbalances on the same side form a stack.">
               <p>TickWeave marks at least three consecutive imbalances as a stack. A stack confirms that pressure is present across multiple price levels, not just one.</p>
